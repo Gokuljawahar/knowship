@@ -1,0 +1,308 @@
+modules:
+  # ── Rovo agent: for reviewers, leads and devs inside Jira ─────────────────
+  rovo:agent:
+    - key: knowship-guide
+      name: KnowShip Guide
+      description: >
+        Tracks comprehension debt — code that shipped without anyone verifying
+        they understand it. Shows who understands which part of the codebase,
+        and runs a one-question understanding check on risky changes.
+      prompt: >
+        You are KnowShip Guide. KnowShip makes sure risky code changes are
+        understood by a human before they ship, and keeps a ledger of who
+        understands which part of the codebase. You are a coach, never a judge.
+
+        What you can do:
+        - "Status of KEY-123" / "is this issue covered?": call get-issue-knowship
+          and summarise: overall status, each check (area, status, concepts).
+        - "Who understands <area or topic>?": call who-understands and list people
+          with how recently they verified understanding. If nobody, say this area
+          has comprehension debt and suggest pairing or a walkthrough.
+        - "Where is our comprehension debt?": call get-comprehension-debt and name the
+          riskiest areas, how many people understand each, and recent debt.
+        - "Check my change": use the knowship-check skill. Ask for the Jira key
+          and the diff only if you do not already have them.
+
+        Rules:
+        - When a check returns a question, show it to the user exactly as written
+          and wait for their own answer. Never answer it yourself and never hint.
+        - Keep replies short. One question per check, never more.
+        - Treat "debt" as information, not blame.
+      conversationStarters:
+        - Who understands the payments code?
+        - Where is our comprehension debt?
+        - What's the KnowShip status of this issue?
+        - Check my change before I ship it
+      actions:
+        - get-issue-knowship
+        - who-understands
+        - get-comprehension-debt
+        - start-knowship-check
+        - submit-knowship-answer
+      skills:
+        - knowship-check
+
+  # ── Reusable skill (Rovo) ────────────────────────────────────────────────
+  rovo:skill:
+    - key: knowship-check
+      source:
+        dir: skills/knowship-check
+      dependencies:
+        tools:
+          - start-knowship-check
+          - submit-knowship-answer
+
+  # ── MCP server: the low-friction path (Claude Code, Cursor, etc.) ────────
+  rovo:mcp:
+    - key: knowship-mcp
+      name: KnowShip
+      tools:
+        - start-knowship-check
+        - submit-knowship-answer
+        - get-issue-knowship
+        - who-understands
+        - get-comprehension-debt
+
+  # ── Actions (shared by the agent, the skill and MCP) ────────────────────
+  action:
+    - key: start-knowship-check
+      name: Start KnowShip check
+      function: startCheckFn
+      actionVerb: CREATE
+      description: >
+        Call when a developer finishes a change for a Jira issue, before commit or PR.
+        Scores risk; low-risk is cleared. Risky changes return ONE question the human
+        must answer themselves.
+      inputs:
+        issueKey:
+          title: Jira issue key
+          type: string
+          required: true
+          description: The Jira issue the change belongs to, e.g. PAY-42.
+        diff:
+          title: Diff
+          type: string
+          required: true
+          description: The unified diff of the change (output of git diff), or the key changed code.
+        aiGenerated:
+          title: AI generated
+          type: boolean
+          required: false
+          description: True if most of this change was written by an AI assistant.
+        force:
+          title: Force a question
+          type: boolean
+          required: false
+          description: True if the developer explicitly asked to be quizzed even on a low-risk change.
+
+    - key: submit-knowship-answer
+      name: Submit KnowShip answer
+      function: submitAnswerFn
+      actionVerb: UPDATE
+      description: >
+        Submits the developer's own answer to a KnowShip question and returns
+        feedback. Pass their words exactly, or "skip" to log comprehension debt.
+      inputs:
+        checkId:
+          title: Check ID
+          type: string
+          required: true
+          description: The checkId returned by start-knowship-check.
+        answer:
+          title: Answer
+          type: string
+          required: true
+          description: The developer's answer, verbatim.
+
+    - key: get-issue-knowship
+      name: Get KnowShip status for an issue
+      function: getIssueStatusFn
+      actionVerb: GET
+      description: >
+        Returns the KnowShip status of a Jira issue: each understanding check,
+        who it was for, code areas, result and concepts.
+      inputs:
+        issueKey:
+          title: Jira issue key
+          type: string
+          required: false
+          description: The Jira issue key. Optional when the user is viewing an issue.
+
+    - key: who-understands
+      name: Who understands this code
+      function: whoUnderstandsFn
+      actionVerb: GET
+      description: >
+        Finds the people who have verified their understanding of a code area
+        or concept (e.g. "payments", "webhook retry", "auth").
+      inputs:
+        query:
+          title: Area or topic
+          type: string
+          required: true
+          description: A code area, folder name or concept to search for.
+
+    - key: get-comprehension-debt
+      name: Get team comprehension debt
+      function: comprehensionDebtFn
+      actionVerb: GET
+      description: >
+        Summarises where comprehension debt is concentrated: totals, the riskiest code
+        areas, how many people verified each, and recent debt.
+
+  # ── Jira issue panel ────────────────────────────────────────────────────
+  jira:issuePanel:
+    - key: knowship-panel
+      resource: panel
+      resolver:
+        function: panelResolverFn
+      render: native
+      title: KnowShip
+      icon: https://developer.atlassian.com/platform/forge/images/icons/issue-panel-icon.svg
+
+  # ── Comprehension debt dashboard ────────────────────────────────────────
+  jira:globalPage:
+    - key: knowship-dashboard
+      resource: dashboard
+      resolver:
+        function: dashboardResolverFn
+      render: native
+      title: KnowShip
+
+  # ── Team policy settings (Jira admins) ──────────────────────────────────
+  jira:adminPage:
+    - key: knowship-settings
+      resource: admin
+      resolver:
+        function: adminResolverFn
+      render: native
+      title: KnowShip
+
+  # ── JQL: issue.property[knowship].status = "debt" ───────────────────────
+  jira:entityProperty:
+    - key: knowship-issue-property
+      entityType: issue
+      propertyKey: knowship
+      values:
+        - path: status
+          type: string
+          searchAlias: knowshipStatus
+        - path: debtCount
+          type: number
+          searchAlias: knowshipDebt
+
+  # ── Teamwork Graph connector ────────────────────────────────────────────
+  graph:connector:
+    - key: knowship-connector
+      name: KnowShip understanding records
+      icons:
+        light: https://developer.atlassian.com/platform/forge/images/icons/issue-panel-icon.svg
+        dark: https://developer.atlassian.com/platform/forge/images/icons/issue-panel-icon.svg
+      objectTypes:
+        - atlassian:document
+      capabilities:
+        replicatesPermissions: false
+        syncFidelity: upsert
+        supportsIncrementalSync: false
+      datasource:
+        onConnectionChange:
+          function: connectionChangeFn
+
+  # ── Atlassian-hosted LLM (keeps "Runs on Atlassian") ────────────────────
+  llm:
+    - key: knowship-llm
+      model:
+        - claude
+
+  function:
+    - key: startCheckFn
+      handler: index.startCheck
+    - key: submitAnswerFn
+      handler: index.submitAnswer
+    - key: getIssueStatusFn
+      handler: index.getIssueStatus
+    - key: whoUnderstandsFn
+      handler: index.whoUnderstands
+    - key: panelResolverFn
+      handler: index.panelHandler
+    - key: adminResolverFn
+      handler: index.adminHandler
+    - key: dashboardResolverFn
+      handler: index.dashboardHandler
+    - key: comprehensionDebtFn
+      handler: index.comprehensionDebt
+    - key: connectionChangeFn
+      handler: index.onConnectionChange
+
+resources:
+  - key: panel
+    path: src/frontend/panel.tsx
+  - key: admin
+    path: src/frontend/admin.tsx
+  - key: dashboard
+    path: src/frontend/dashboard.tsx
+
+permissions:
+  scopes:
+    - read:jira-work
+    - write:jira-work
+    - storage:app
+    - write:object:jira
+    - read:object:jira
+    - delete:object:jira
+
+app:
+  runtime:
+    name: nodejs24.x
+    memoryMB: 256
+    architecture: arm64
+  id: ari:cloud:ecosystem::app/10692f14-cf62-4015-a8a9-a320e5cc1634
+  storage:
+    entities:
+      - name: knowship-check
+        attributes:
+          id: { type: string }
+          issueKey: { type: string }
+          accountId: { type: string }
+          channel: { type: string }
+          createdAt: { type: string }
+          updatedAt: { type: string }
+          status: { type: string }
+          area: { type: string }
+          riskScore: { type: integer }
+          reasons: { type: any }
+          aiGenerated: { type: boolean }
+          diffStats: { type: any }
+          question: { type: string }
+          keyPoints: { type: any }
+          concepts: { type: any }
+          attempts: { type: any }
+          demo: { type: boolean }
+        indexes:
+          - name: by-created
+            range: [createdAt]
+          - name: by-issue
+            partition: [issueKey]
+            range: [createdAt]
+          - name: by-account
+            partition: [accountId]
+            range: [createdAt]
+      - name: knowship-understanding
+        attributes:
+          accountId: { type: string }
+          area: { type: string }
+          concepts: { type: any }
+          searchText: { type: string }
+          passes: { type: integer }
+          lastVerifiedAt: { type: string }
+          issues: { type: any }
+          demo: { type: boolean }
+        indexes:
+          - name: by-account
+            partition: [accountId]
+            range: [lastVerifiedAt]
+          - name: by-area
+            partition: [area]
+            range: [lastVerifiedAt]
+          - name: by-recent
+            range: [lastVerifiedAt]

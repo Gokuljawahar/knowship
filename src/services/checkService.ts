@@ -1,0 +1,198 @@
+import { CONFIG } from '../config';
+import { isOpen, isSkip, nextStatus, publicView, shouldAsk, summarizeIssue, type PublicCheck } from '../domain/checkFlow';
+import { summarizeDiff } from '../domain/diff';
+import { toSlug } from '../domain/slug';
+import { fail, ok, type Channel, type Check, type IssueSummary, type Result, type Understanding } from '../domain/types';
+import { publishCheck } from '../integrations/teamworkGraph';
+import { getCheck, listChecksForIssue, newCheckId, saveCheck } from '../repositories/checkRepo';
+import { getIssueAsUser, getSiteUrl, setIssueSummary } from '../repositories/jiraRepo';
+import { getPolicy } from '../repositories/policyRepo';
+import { knownAreas, recentAreasFor, recordUnderstanding, searchUnderstanding } from '../repositories/understandingRepo';
+import { assessChange } from './assessor';
+import { gradeAnswer } from './grader';
+
+export interface StartCheckInput {
+  issueKey: string;
+  diff: string;
+  aiGenerated: boolean;
+  force: boolean;
+  accountId: string;
+  channel: Channel;
+}
+
+export interface StartCheckOutput {
+  checkId: string;
+  status: Check['status'];
+  message: string;
+  riskScore?: number;
+  reasons?: string[];
+  question?: string;
+  instructions?: string;
+}
+
+export interface AnswerOutput {
+  checkId: string;
+  status: Check['status'];
+  verdict?: string;
+  feedback?: string;
+  whatGoodLooksLike?: string[];
+  concepts: string[];
+  message: string;
+  issueStatus: IssueSummary['status'];
+}
+
+const RELAY_INSTRUCTIONS =
+  'Show this question to the developer exactly as written and wait for THEIR answer. ' +
+  'Do not answer it yourself or give hints. Then call submit-knowship-answer with their words.';
+
+async function refreshIssue(issueKey: string): Promise<IssueSummary> {
+  const summary = summarizeIssue(await listChecksForIssue(issueKey));
+  await setIssueSummary(issueKey, summary);
+  return summary;
+}
+
+function newCheck(input: StartCheckInput, stats: Check['diffStats']): Check {
+  const now = new Date().toISOString();
+  return {
+    id: newCheckId(),
+    issueKey: input.issueKey,
+    accountId: input.accountId,
+    channel: input.channel,
+    createdAt: now,
+    updatedAt: now,
+    status: 'unassessed',
+    area: 'general',
+    riskScore: 0,
+    reasons: [],
+    aiGenerated: input.aiGenerated,
+    diffStats: stats,
+    question: '',
+    keyPoints: [],
+    concepts: [],
+    attempts: [],
+  };
+}
+
+export async function startCheck(input: StartCheckInput): Promise<Result<StartCheckOutput>> {
+  const issue = await getIssueAsUser(input.issueKey);
+  if (!issue) return fail(`Issue ${input.issueKey} was not found, or you don't have permission to view it.`);
+
+  const diff = summarizeDiff(input.diff, CONFIG.maxDiffChars);
+  const policy = await getPolicy();
+  const [areas, recent] = await Promise.all([
+    knownAreas(),
+    recentAreasFor(input.accountId, policy.familiarityWindowDays),
+  ]);
+  const check = newCheck(input, diff.stats);
+
+  let assessment;
+  try {
+    assessment = await assessChange({
+      diff, issue, policy, aiGenerated: input.aiGenerated, knownAreas: areas, recentlyVerifiedAreas: recent,
+    });
+  } catch {
+    // Fail open: never block a developer because the model is unavailable.
+    await saveCheck(check);
+    await refreshIssue(check.issueKey);
+    return ok({ checkId: check.id, status: check.status, message: 'KnowShip could not assess this change right now. Nothing is blocked.' });
+  }
+
+  Object.assign(check, {
+    area: toSlug(assessment.area),
+    riskScore: assessment.riskScore,
+    reasons: assessment.reasons,
+    concepts: assessment.concept ? [assessment.concept] : [],
+  });
+
+  if (!shouldAsk(assessment.riskScore, policy.strictness, input.force)) {
+    check.status = 'clear';
+    await saveCheck(check);
+    await refreshIssue(check.issueKey);
+    return ok({
+      checkId: check.id, status: check.status, riskScore: check.riskScore, reasons: check.reasons,
+      message: 'Low-risk change — no question needed ✅',
+    });
+  }
+
+  Object.assign(check, { status: 'asked', question: assessment.question, keyPoints: assessment.keyPoints });
+  await saveCheck(check);
+  await refreshIssue(check.issueKey);
+  return ok({
+    checkId: check.id, status: check.status, riskScore: check.riskScore, reasons: check.reasons,
+    question: check.question, instructions: RELAY_INSTRUCTIONS,
+    message: 'One quick question before you ship.',
+  });
+}
+
+const STATUS_MESSAGE: Partial<Record<Check['status'], string>> = {
+  understood: 'Understood ✅',
+  retry: 'Not quite — one more try. Answer again, or say "skip" to log it as comprehension debt.',
+  debt: 'Logged as comprehension debt. Nothing is blocked — review the explanation when you can.',
+};
+
+export async function submitAnswer(input: { checkId: string; answer: string; accountId: string }): Promise<Result<AnswerOutput>> {
+  const check = await getCheck(input.checkId);
+  if (!check) return fail(`No KnowShip check with id ${input.checkId}.`);
+  if (check.accountId !== input.accountId) return fail('Only the developer who made this change can answer its question.');
+  if (!isOpen(check.status)) {
+    return ok({
+      checkId: check.id, status: check.status, concepts: check.concepts,
+      message: `This check is already finished (${check.status}).`,
+      issueStatus: summarizeIssue(await listChecksForIssue(check.issueKey)).status,
+    });
+  }
+
+  const skipped = isSkip(input.answer);
+  const now = new Date().toISOString();
+  let verdict: 'covered' | 'partial' | 'gap' = 'gap';
+  let feedback = 'Skipped — logged as comprehension debt so the team knows this area could use a walkthrough.';
+  let concepts: string[] = [];
+
+  if (!skipped) {
+    try {
+      ({ verdict, feedback, concepts } = await gradeAnswer({ question: check.question, keyPoints: check.keyPoints, answer: input.answer }));
+    } catch {
+      return fail('KnowShip could not grade the answer right now. Please try again in a moment.');
+    }
+  }
+
+  check.attempts.push({ answer: skipped ? '(skipped)' : input.answer.trim(), verdict, feedback, at: now });
+  check.concepts = [...new Set([...check.concepts, ...concepts])].slice(0, 5);
+  check.status = nextStatus(verdict, skipped, check.attempts.length, CONFIG.maxAttempts);
+  check.updatedAt = now;
+  await saveCheck(check);
+
+  const summary = await refreshIssue(check.issueKey);
+  if (check.status === 'understood') {
+    await recordUnderstanding({ accountId: check.accountId, area: check.area, concepts: check.concepts, issueKey: check.issueKey });
+  }
+  if (check.status === 'understood' || check.status === 'debt') {
+    await publishCheck(check, await getSiteUrl());
+  }
+
+  return ok({
+    checkId: check.id,
+    status: check.status,
+    verdict,
+    feedback,
+    whatGoodLooksLike: check.status === 'debt' ? check.keyPoints : undefined,
+    concepts: check.concepts,
+    message: STATUS_MESSAGE[check.status] ?? '',
+    issueStatus: summary.status,
+  });
+}
+
+export async function getIssueStatus(issueKey: string): Promise<Result<{ issueKey: string; summary: IssueSummary; checks: PublicCheck[] }>> {
+  if (!(await getIssueAsUser(issueKey))) return fail(`Issue ${issueKey} was not found, or you can't view it.`);
+  const checks = await listChecksForIssue(issueKey);
+  return ok({ issueKey, summary: summarizeIssue(checks), checks: checks.map(publicView) });
+}
+
+export async function findWhoUnderstands(query: string): Promise<Result<{ query: string; people: Understanding[]; message?: string }>> {
+  const people = await searchUnderstanding(query);
+  return ok({
+    query,
+    people,
+    message: people.length ? undefined : 'Nobody has verified understanding of this yet — it may be carrying comprehension debt.',
+  });
+}

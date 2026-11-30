@@ -1,0 +1,10 @@
+// Forge entry points. Keep this file thin: each handler delegates to src/handlers.
+export {
+  startCheckAction as startCheck,
+  submitAnswerAction as submitAnswer,
+  getIssueStatusAction as getIssueStatus,
+  whoUnderstandsAction as whoUnderstands,
+  comprehensionDebtAction as comprehensionDebt,
+} from './handlers/actions';
+export { panelHandler, dashboardHandler, adminHandler } from './handlers/resolvers';
+export { handleConnectionChange as onConnectionChange } from './integrations/teamworkGraph';
