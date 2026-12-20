@@ -265,6 +265,14 @@ app:
     memoryMB: 256
     architecture: arm64
   id: ari:cloud:ecosystem::app/10692f14-cf62-4015-a8a9-a320e5cc1634
+  # Required with rovo:skill / rovo:mcp. Limits: tag <= 8 chars, description <= 100, keywords <= 50 combined.
+  rovo:
+    tag: knowship
+    description: Checks a human understands risky code changes and tracks who understands what
+    keywords:
+      - comprehension-debt
+      - code-review
+      - ownership
   storage:
     entities:
       - name: knowship-check
