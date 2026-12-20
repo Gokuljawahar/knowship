@@ -99,7 +99,7 @@ function App() {
           <Text>This dashboard includes labelled demo records (issue keys DEMO-…). Clear them before real use.</Text>
         </SectionMessage>
       )}
-      <Text>Code that shipped without a person verifying they understand it, over the last {data.windowDays} days.</Text>
+      <Text>Stories and code that moved on without a person verifying they understand it, over the last {data.windowDays} days.</Text>
 
       <Inline space="space.200" shouldWrap>
         <Tile label="Comprehension debt" value={totals.debt} hint="checks skipped or missed" />

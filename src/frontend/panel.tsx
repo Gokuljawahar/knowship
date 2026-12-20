@@ -86,9 +86,12 @@ function OpenQuestion({ check, onAnswered }: { check: PublicCheck; onAnswered: (
         <Text><Em>Why: {check.reasons.join(' · ')}</Em></Text>
         {check.status === 'retry' && lastAttempt && <Text>{lastAttempt.feedback}</Text>}
         {error && <Text>{error}</Text>}
+        {/* Uncontrolled: a controlled UI Kit field round-trips each keystroke and drops fast typing.
+            Keyed by attempt count so it clears after each answer. */}
         <TextArea
+          key={`answer-${check.attempts.length}`}
           placeholder="Answer in a sentence or two, in your own words"
-          value={answer}
+          defaultValue=""
           onChange={(e) => setAnswer(e.target.value)}
         />
         <Inline space="space.100">
@@ -106,6 +109,7 @@ function OpenQuestion({ check, onAnswered }: { check: PublicCheck; onAnswered: (
 
 function RunCheck({ onStarted }: { onStarted: () => void }) {
   const [diff, setDiff] = useState('');
+  const [resetKey, setResetKey] = useState(0);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
 
@@ -121,6 +125,7 @@ function RunCheck({ onStarted }: { onStarted: () => void }) {
       return;
     }
     setDiff('');
+    setResetKey((k) => k + 1);
     if (result.data?.status !== 'asked') setNotice(result.data?.message ?? null);
     onStarted();
   };
@@ -143,9 +148,10 @@ function RunCheck({ onStarted }: { onStarted: () => void }) {
         through MCP; this is the no-setup way.
       </Text>
       <TextArea
+        key={`diff-${resetKey}`}
         isMonospaced
         placeholder="Paste the output of git diff"
-        value={diff}
+        defaultValue=""
         onChange={(e) => setDiff(e.target.value)}
       />
       {notice && <Text>{notice}</Text>}

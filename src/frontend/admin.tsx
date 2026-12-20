@@ -61,7 +61,7 @@ function App() {
         <Label labelFor="criticalAreas">Critical areas (always worth a question)</Label>
         <TextArea
           id="criticalAreas"
-          value={policy.criticalAreas}
+          defaultValue={policy.criticalAreas}
           onChange={(e) => update({ criticalAreas: e.target.value })}
           placeholder="e.g. Anything in the billing service. Token refresh. The public REST API."
         />
@@ -71,7 +71,7 @@ function App() {
         <Label labelFor="ignoredAreas">Ignored areas (never need a question)</Label>
         <TextArea
           id="ignoredAreas"
-          value={policy.ignoredAreas}
+          defaultValue={policy.ignoredAreas}
           onChange={(e) => update({ ignoredAreas: e.target.value })}
           placeholder="e.g. Generated GraphQL types. Storybook stories. Marketing copy."
         />
