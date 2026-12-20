@@ -40,6 +40,16 @@ export interface DiffStats {
   deletions: number;
 }
 
+/** Plain-language consequences of a change, shown before the question. Never contains the answer. */
+export interface Briefing {
+  /** What behaves differently after this change, in one or two sentences. */
+  summary: string;
+  /** Who or what is affected: callers, clients, data, users, jobs. */
+  affected: string[];
+  /** What could go wrong in production if the change is misunderstood. */
+  couldBreak: string[];
+}
+
 export interface Check {
   id: string;
   issueKey: string;
@@ -57,6 +67,8 @@ export interface Check {
   keyPoints: string[];
   concepts: string[];
   attempts: Attempt[];
+  /** Consequence briefing from the assessment. Absent on unassessed and older checks. */
+  briefing?: Briefing;
   /** True for sample records created from the dashboard's "Load demo data" button. */
   demo?: boolean;
 }

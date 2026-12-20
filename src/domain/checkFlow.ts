@@ -60,6 +60,7 @@ export function publicView(check: Check) {
     question: check.question || null,
     attempts: check.attempts.map(({ verdict, feedback, at }) => ({ verdict, feedback, at })),
     concepts: check.concepts,
+    briefing: check.briefing ?? null,
     whatGoodLooksLike: finished ? check.keyPoints : [],
   };
 }

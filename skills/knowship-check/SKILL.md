@@ -15,7 +15,9 @@ or explicitly asks to be checked on it.
 3. If the result has `status: "clear"`, tell the developer the change is low risk
    and there is nothing to do. Stop.
 4. If the result has a `question`:
-   - Show the question **exactly as written**, plus the one-line reason (`why`).
+   - First show the `briefing`: what changes, who is affected, what could break,
+     exactly as returned. Do not explain the consequences further yourself.
+   - Then show the question **exactly as written**, plus the one-line reason (`why`).
    - Wait for the developer's own answer. **Never answer it yourself, never hint,
      never rephrase it into something easier.**
 5. Call `submit-knowship-answer` with the `checkId` and the developer's words

@@ -28,7 +28,9 @@ Skip it entirely when there is no Jira issue for the work.
 4. If the result is `status: "clear"`: say "KnowShip: low-risk change, nothing to
    check ✅" in one line and continue.
 5. If the result contains a `question`:
-   - Show it to the developer **verbatim**, with the `why` line.
+   - First show the `briefing` as written: **What changes** (`summary`), **Affected**,
+     **Could break**. Do not add your own explanation of the consequences.
+   - Then show the question **verbatim**, with the `why` line.
    - **Do not answer it yourself. Do not hint. Do not look up the answer for them.**
      The point is that the human understands the code.
    - Wait for their reply, then call `submit-knowship-answer` with `checkId` and

@@ -2,7 +2,7 @@ import { CONFIG } from '../config';
 import { isExpired, isOpen, isSkip, nextStatus, publicView, shouldAsk, summarizeIssue, type PublicCheck } from '../domain/checkFlow';
 import { summarizeDiff } from '../domain/diff';
 import { toSlug } from '../domain/slug';
-import { fail, ok, type Channel, type Check, type IssueSummary, type Result, type Understanding } from '../domain/types';
+import { fail, ok, type Briefing, type Channel, type Check, type IssueSummary, type Result, type Understanding } from '../domain/types';
 import { publishCheck } from '../integrations/teamworkGraph';
 import { getCheck, listChecksForIssue, listChecksSince, newCheckId, saveCheck } from '../repositories/checkRepo';
 import { getIssueAsUser, getSiteUrl, setIssueSummary } from '../repositories/jiraRepo';
@@ -26,6 +26,7 @@ export interface StartCheckOutput {
   message: string;
   riskScore?: number;
   reasons?: string[];
+  briefing?: Briefing;
   question?: string;
   instructions?: string;
 }
@@ -42,7 +43,7 @@ export interface AnswerOutput {
 }
 
 const RELAY_INSTRUCTIONS =
-  'Show this question to the developer exactly as written and wait for THEIR answer. ' +
+  'First show the consequence briefing (summary, affected, could break) as written. Then show this question to the developer exactly as written and wait for THEIR answer. ' +
   'Do not answer it yourself or give hints. Then call submit-knowship-answer with their words.';
 
 async function refreshIssue(issueKey: string): Promise<IssueSummary> {
@@ -102,6 +103,7 @@ export async function startCheck(input: StartCheckInput): Promise<Result<StartCh
     riskScore: assessment.riskScore,
     reasons: assessment.reasons,
     concepts: assessment.concept ? [assessment.concept] : [],
+    briefing: assessment.briefing,
   });
 
   if (!shouldAsk(assessment.riskScore, policy.strictness, input.force)) {
@@ -110,6 +112,7 @@ export async function startCheck(input: StartCheckInput): Promise<Result<StartCh
     await refreshIssue(check.issueKey);
     return ok({
       checkId: check.id, status: check.status, riskScore: check.riskScore, reasons: check.reasons,
+      briefing: check.briefing,
       message: 'Low-risk change — no question needed ✅',
     });
   }
@@ -119,7 +122,7 @@ export async function startCheck(input: StartCheckInput): Promise<Result<StartCh
   await refreshIssue(check.issueKey);
   return ok({
     checkId: check.id, status: check.status, riskScore: check.riskScore, reasons: check.reasons,
-    question: check.question, instructions: RELAY_INSTRUCTIONS,
+    briefing: check.briefing, question: check.question, instructions: RELAY_INSTRUCTIONS,
     message: 'One quick question before you ship.',
   });
 }

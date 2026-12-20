@@ -18,6 +18,14 @@ export const AssessmentSchema = z.object({
     .describe('What a good answer must cover. Never shown to the author before they answer.'),
   concept: z.string().max(60)
     .describe('The engineering concept the question exercises, 2-4 words.'),
+  briefing: z.object({
+    summary: z.string().min(10).max(300)
+      .describe('What behaves differently after this change, in one or two plain sentences.'),
+    affected: z.array(z.string().max(120)).min(1).max(3)
+      .describe('Who or what is affected: callers, clients, stored data, users, background jobs.'),
+    couldBreak: z.array(z.string().max(160)).min(1).max(3)
+      .describe('Concrete things that could go wrong in production because of this change.'),
+  }).describe('Consequence briefing shown to the author BEFORE the question. Must not answer the question.'),
 });
 export type Assessment = z.infer<typeof AssessmentSchema>;
 
@@ -39,7 +47,14 @@ Judge the actual behaviour change, not file names alone. Work for any language o
 The question:
 - Is about THIS change and answerable in one or two sentences.
 - Targets the riskiest behaviour: failure modes, edge cases, effect on callers, why this approach.
-- Cannot be answered by reading a single line aloud. No trivia. Does not contain or hint at the answer.`;
+- Cannot be answered by reading a single line aloud. No trivia. Does not contain or hint at the answer.
+
+The consequence briefing (always write one, even for low-risk changes):
+- Explains, in plain language a reviewer would understand, what behaves differently after this change,
+  who or what depends on that behaviour, and what could realistically break in production.
+- Is concrete about THIS change: name the endpoint, field, job, or caller. No generic advice.
+- Points at consequences without explaining them away: it must NOT contain the answer to the question
+  or the key points. Say "clients that refresh tokens on 401 are affected", not why or how they react.`;
 
 export interface AssessInput {
   diff: DiffSummary;
@@ -71,6 +86,6 @@ export function assessChange(input: AssessInput): Promise<Assessment> {
     toolName: 'record_assessment',
     toolDescription: 'Record the comprehension-risk assessment and the question for this change.',
     schema: AssessmentSchema,
-    maxTokens: 900,
+    maxTokens: 1400,
   });
 }

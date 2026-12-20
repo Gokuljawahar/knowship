@@ -71,8 +71,8 @@ modules:
       actionVerb: CREATE
       description: >
         Call when a developer finishes a change for a Jira issue, before commit or PR.
-        Scores risk; low-risk is cleared. Risky changes return ONE question the human
-        must answer themselves.
+        Returns a consequence briefing and a risk score. Risky changes also return
+        ONE question the human must answer themselves.
       inputs:
         issueKey:
           title: Jira issue key
@@ -293,6 +293,7 @@ app:
           keyPoints: { type: any }
           concepts: { type: any }
           attempts: { type: any }
+          briefing: { type: any }
           demo: { type: boolean }
         indexes:
           - name: by-created

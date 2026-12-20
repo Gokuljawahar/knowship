@@ -4,7 +4,7 @@ import ForgeReconciler, {
 } from '@forge/react';
 import { call } from './api';
 import type { PublicCheck } from '../domain/checkFlow';
-import type { IssueSummary } from '../domain/types';
+import type { Briefing, IssueSummary } from '../domain/types';
 
 type LozengeAppearance = 'default' | 'success' | 'removed' | 'inprogress' | 'moved';
 
@@ -37,6 +37,22 @@ interface StartResult {
   data?: { status: string; message: string };
 }
 
+function BriefingView({ briefing }: { briefing: Briefing }) {
+  return (
+    <Stack space="space.050">
+      <Text><Strong>What changes:</Strong> {briefing.summary}</Text>
+      <Text><Strong>Affected</Strong></Text>
+      <List type="unordered">
+        {briefing.affected.map((item) => <ListItem key={item}>{item}</ListItem>)}
+      </List>
+      <Text><Strong>Could break</Strong></Text>
+      <List type="unordered">
+        {briefing.couldBreak.map((item) => <ListItem key={item}>{item}</ListItem>)}
+      </List>
+    </Stack>
+  );
+}
+
 const labelFor = (status: string) => LABELS[status] ?? LABELS.none;
 const formatDate = (iso: string) => new Date(iso).toLocaleDateString();
 
@@ -62,6 +78,7 @@ function OpenQuestion({ check, onAnswered }: { check: PublicCheck; onAnswered: (
   return (
     <SectionMessage appearance="discovery" title="Quick check before you ship">
       <Stack space="space.100">
+        {check.briefing && <BriefingView briefing={check.briefing} />}
         <Text><Strong>{check.question}</Strong></Text>
         <Text><Em>Why: {check.reasons.join(' · ')}</Em></Text>
         {check.status === 'retry' && lastAttempt && <Text>{lastAttempt.feedback}</Text>}
@@ -141,6 +158,7 @@ function CheckRow({ check }: { check: PublicCheck }) {
         <User accountId={check.accountId} />
         <Text>{check.area} · risk {check.riskScore} · {formatDate(check.createdAt)} · via {check.channel}</Text>
       </Inline>
+      {check.briefing && <BriefingView briefing={check.briefing} />}
       {check.question && <Text><Em>Q: {check.question}</Em></Text>}
       {finished && lastAttempt && <Text>{lastAttempt.feedback}</Text>}
       {check.status === 'debt' && check.whatGoodLooksLike.length > 0 && (

@@ -49,6 +49,11 @@ const startInput = { issueKey: 'PAY-1', diff: 'diff --git a/x b/x', aiGenerated:
 const assessment = (riskScore: number) => ({
   area: 'Payments', riskScore, reasons: ['touches billing'], concept: 'idempotency',
   question: 'What if the webhook fires twice?', keyPoints: ['idempotency key'],
+  briefing: {
+    summary: 'Webhook handler now retries failed charges.',
+    affected: ['Payment provider webhooks'],
+    couldBreak: ['Customers charged twice'],
+  },
 });
 
 beforeEach(() => {
@@ -78,6 +83,14 @@ describe('startCheck', () => {
     const res = await startCheck(startInput);
     expect(res).toMatchObject({ ok: true, data: { status: 'clear' } });
     expect(res.ok && res.data.question).toBeFalsy();
+    expect(res.ok && res.data.briefing?.couldBreak).toEqual(['Customers charged twice']);
+  });
+
+  it('stores the consequence briefing and returns it with the question', async () => {
+    m(assessChange).mockResolvedValue(assessment(80));
+    const res = await startCheck(startInput);
+    expect(res.ok && res.data.briefing?.summary).toBe('Webhook handler now retries failed charges.');
+    expect(m(saveCheck).mock.calls[0][0].briefing.affected).toEqual(['Payment provider webhooks']);
   });
 
   it('asks one question on risky changes, without leaking key points', async () => {
