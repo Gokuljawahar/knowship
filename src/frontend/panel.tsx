@@ -76,7 +76,10 @@ function OpenQuestion({ check, onAnswered }: { check: PublicCheck; onAnswered: (
   };
 
   return (
-    <SectionMessage appearance="discovery" title="Quick check before you ship">
+    <SectionMessage
+      appearance="discovery"
+      title={check.kind === 'story' ? 'Quick check before this story goes to development' : 'Quick check before you ship'}
+    >
       <Stack space="space.100">
         {check.briefing && <BriefingView briefing={check.briefing} />}
         <Text><Strong>{check.question}</Strong></Text>
@@ -106,10 +109,12 @@ function RunCheck({ onStarted }: { onStarted: () => void }) {
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
 
-  const run = async (useSample: boolean) => {
+  const run = async (useSample: boolean, story = false) => {
     setBusy(true);
     setNotice(null);
-    const result = await call<StartResult>('startCheck', { diff, useSample });
+    const result = story
+      ? await call<StartResult>('startStoryCheck')
+      : await call<StartResult>('startCheck', { diff, useSample });
     setBusy(false);
     if (!result.ok) {
       setNotice(result.error ?? 'Something went wrong.');
@@ -122,7 +127,17 @@ function RunCheck({ onStarted }: { onStarted: () => void }) {
 
   return (
     <Stack space="space.100">
-      <Heading as="h5">Check a change</Heading>
+      <Heading as="h5">Check this story</Heading>
+      <Text>
+        Wrote this story with AI? See what it will cause, who it affects and what developers and QA will have to
+        guess, then answer one question to confirm you understand it.
+      </Text>
+      <Inline space="space.100">
+        <Button appearance="primary" isDisabled={busy} onClick={() => run(false, true)}>
+          {busy ? 'Assessing…' : 'Check this story'}
+        </Button>
+      </Inline>
+      <Heading as="h5">Check a code change</Heading>
       <Text>
         Paste a diff (or the code you changed). Most developers run this automatically from their AI coding tool
         through MCP; this is the no-setup way.
@@ -155,6 +170,7 @@ function CheckRow({ check }: { check: PublicCheck }) {
     <Stack space="space.050">
       <Inline space="space.100" alignBlock="center">
         <Lozenge appearance={appearance}>{label}</Lozenge>
+        <Lozenge>{check.kind === 'story' ? 'Story' : 'Code'}</Lozenge>
         <User accountId={check.accountId} />
         <Text>{check.area} · risk {check.riskScore} · {formatDate(check.createdAt)} · via {check.channel}</Text>
       </Inline>

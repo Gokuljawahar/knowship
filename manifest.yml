@@ -20,6 +20,8 @@ modules:
           has comprehension debt and suggest pairing or a walkthrough.
         - "Where is our comprehension debt?": call get-comprehension-debt and name the
           riskiest areas, how many people understand each, and recent debt.
+        - "Check this story" / "is my story ready?": call start-story-check, show the
+          briefing, then its question if any, and submit the author's own answer.
         - "Check my change": use the knowship-check skill. Ask for the Jira key
           and the diff only if you do not already have them.
 
@@ -33,11 +35,13 @@ modules:
         - Where is our comprehension debt?
         - What's the KnowShip status of this issue?
         - Check my change before I ship it
+        - Is this story ready for development?
       actions:
         - get-issue-knowship
         - who-understands
         - get-comprehension-debt
         - start-knowship-check
+        - start-story-check
         - submit-knowship-answer
       skills:
         - knowship-check
@@ -58,6 +62,7 @@ modules:
       name: KnowShip
       tools:
         - start-knowship-check
+        - start-story-check
         - submit-knowship-answer
         - get-issue-knowship
         - who-understands
@@ -94,6 +99,20 @@ modules:
           type: boolean
           required: false
           description: True if the developer explicitly asked to be quizzed even on a low-risk change.
+
+    - key: start-story-check
+      name: Check a Jira story
+      function: startStoryCheckFn
+      actionVerb: CREATE
+      description: >
+        Checks a Jira story (often AI-written) with its author: returns a consequence briefing
+        and, if risky, ONE question the author must answer themselves.
+      inputs:
+        issueKey:
+          title: Jira issue key
+          type: string
+          required: false
+          description: The story's issue key. Optional when the user is viewing an issue.
 
     - key: submit-knowship-answer
       name: Submit KnowShip answer
@@ -239,6 +258,8 @@ modules:
       handler: index.comprehensionDebt
     - key: connectionChangeFn
       handler: index.onConnectionChange
+    - key: startStoryCheckFn
+      handler: index.startStoryCheck
     - key: expireOpenChecksFn
       handler: index.expireOpenChecks
 
@@ -294,6 +315,7 @@ app:
           concepts: { type: any }
           attempts: { type: any }
           briefing: { type: any }
+          kind: { type: string }
           demo: { type: boolean }
         indexes:
           - name: by-created

@@ -2,13 +2,14 @@ import { CONFIG } from '../config';
 import { isExpired, isOpen, isSkip, nextStatus, publicView, shouldAsk, summarizeIssue, type PublicCheck } from '../domain/checkFlow';
 import { summarizeDiff } from '../domain/diff';
 import { toSlug } from '../domain/slug';
-import { fail, ok, type Briefing, type Channel, type Check, type IssueSummary, type Result, type Understanding } from '../domain/types';
+import { fail, ok, type Briefing, type Channel, type Check, type IssueSummary, type Policy, type Result, type Understanding } from '../domain/types';
 import { publishCheck } from '../integrations/teamworkGraph';
 import { getCheck, listChecksForIssue, listChecksSince, newCheckId, saveCheck } from '../repositories/checkRepo';
 import { getIssueAsUser, getSiteUrl, setIssueSummary } from '../repositories/jiraRepo';
 import { getPolicy } from '../repositories/policyRepo';
 import { knownAreas, recentAreasFor, recordUnderstanding, searchUnderstanding } from '../repositories/understandingRepo';
-import { assessChange } from './assessor';
+import { assessChange, type Assessment } from './assessor';
+import { assessStory } from './storyAssessor';
 import { gradeAnswer } from './grader';
 
 export interface StartCheckInput {
@@ -85,17 +86,39 @@ export async function startCheck(input: StartCheckInput): Promise<Result<StartCh
     recentAreasFor(input.accountId, policy.familiarityWindowDays),
   ]);
   const check = newCheck(input, diff.stats);
+  return runAssessment(check, policy, input.force, 'change', () => assessChange({
+    diff, issue, policy, aiGenerated: input.aiGenerated, knownAreas: areas, recentlyVerifiedAreas: recent,
+  }));
+}
 
-  let assessment;
+/**
+ * Checks the story itself: an issue's description and acceptance criteria, often AI-written,
+ * with the person who wrote or owns it. Same ledger, grading and debt rules as code checks.
+ */
+export async function startStoryCheck(input: {
+  issueKey: string; accountId: string; channel: Channel; force: boolean;
+}): Promise<Result<StartCheckOutput>> {
+  const issue = await getIssueAsUser(input.issueKey);
+  if (!issue) return fail(`Issue ${input.issueKey} was not found, or you don't have permission to view it.`);
+  const policy = await getPolicy();
+  const check: Check = {
+    ...newCheck({ ...input, diff: '', aiGenerated: false }, { files: 0, additions: 0, deletions: 0 }),
+    kind: 'story',
+  };
+  return runAssessment(check, policy, input.force, 'story', async () => assessStory({ issue, policy, knownAreas: await knownAreas() }));
+}
+
+async function runAssessment(
+  check: Check, policy: Policy, force: boolean, noun: 'change' | 'story', assess: () => Promise<Assessment>,
+): Promise<Result<StartCheckOutput>> {
+  let assessment: Assessment;
   try {
-    assessment = await assessChange({
-      diff, issue, policy, aiGenerated: input.aiGenerated, knownAreas: areas, recentlyVerifiedAreas: recent,
-    });
+    assessment = await assess();
   } catch {
-    // Fail open: never block a developer because the model is unavailable.
+    // Fail open: never block anyone because the model is unavailable.
     await saveCheck(check);
     await refreshIssue(check.issueKey);
-    return ok({ checkId: check.id, status: check.status, message: 'KnowShip could not assess this change right now. Nothing is blocked.' });
+    return ok({ checkId: check.id, status: check.status, message: `KnowShip could not assess this ${noun} right now. Nothing is blocked.` });
   }
 
   Object.assign(check, {
@@ -106,14 +129,14 @@ export async function startCheck(input: StartCheckInput): Promise<Result<StartCh
     briefing: assessment.briefing,
   });
 
-  if (!shouldAsk(assessment.riskScore, policy.strictness, input.force)) {
+  if (!shouldAsk(assessment.riskScore, policy.strictness, force)) {
     check.status = 'clear';
     await saveCheck(check);
     await refreshIssue(check.issueKey);
     return ok({
       checkId: check.id, status: check.status, riskScore: check.riskScore, reasons: check.reasons,
       briefing: check.briefing,
-      message: 'Low-risk change — no question needed ✅',
+      message: `Low-risk ${noun} — no question needed ✅`,
     });
   }
 
@@ -123,7 +146,7 @@ export async function startCheck(input: StartCheckInput): Promise<Result<StartCh
   return ok({
     checkId: check.id, status: check.status, riskScore: check.riskScore, reasons: check.reasons,
     briefing: check.briefing, question: check.question, instructions: RELAY_INSTRUCTIONS,
-    message: 'One quick question before you ship.',
+    message: noun === 'story' ? 'One quick question before this story goes to development.' : 'One quick question before you ship.',
   });
 }
 

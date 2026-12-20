@@ -11,7 +11,8 @@ export const GradeSchema = z.object({
 });
 export type Grade = z.infer<typeof GradeSchema>;
 
-const SYSTEM = `You grade a developer's answer to a question about their own code change. Be strict and kind.
+const SYSTEM = `You grade a person's answer to a question about their own work: a code change, or a Jira story they wrote.
+Be strict and kind.
 - covered: identifies the real risk or reason AND its consequence or how the code handles it. Wording need not match.
 - partial: a correct idea, but missing the consequence, the reason, or a key point.
 - gap: vague, wrong, missing, "should be fine", "I don't know", or off-topic.

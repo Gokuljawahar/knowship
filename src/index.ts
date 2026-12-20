@@ -5,6 +5,7 @@ export {
   getIssueStatusAction as getIssueStatus,
   whoUnderstandsAction as whoUnderstands,
   comprehensionDebtAction as comprehensionDebt,
+  startStoryCheckAction as startStoryCheck,
 } from './handlers/actions';
 export { panelHandler, dashboardHandler, adminHandler } from './handlers/resolvers';
 export { handleConnectionChange as onConnectionChange } from './integrations/teamworkGraph';

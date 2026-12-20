@@ -23,6 +23,7 @@ jest.mock('../src/repositories/understandingRepo', () => ({
 jest.mock('../src/integrations/teamworkGraph', () => ({ publishCheck: jest.fn() }));
 jest.mock('../src/services/assessor', () => ({ assessChange: jest.fn() }));
 jest.mock('../src/services/grader', () => ({ gradeAnswer: jest.fn() }));
+jest.mock('../src/services/storyAssessor', () => ({ assessStory: jest.fn() }));
 
 import { DEFAULT_POLICY } from '../src/config';
 import { publishCheck } from '../src/integrations/teamworkGraph';
@@ -31,7 +32,8 @@ import { getIssueAsUser, setIssueSummary } from '../src/repositories/jiraRepo';
 import { getPolicy } from '../src/repositories/policyRepo';
 import { recordUnderstanding } from '../src/repositories/understandingRepo';
 import { assessChange } from '../src/services/assessor';
-import { expireOpenChecks, startCheck, submitAnswer } from '../src/services/checkService';
+import { expireOpenChecks, startCheck, startStoryCheck, submitAnswer } from '../src/services/checkService';
+import { assessStory } from '../src/services/storyAssessor';
 import { gradeAnswer } from '../src/services/grader';
 
 const m = <T extends (...args: never[]) => unknown>(fn: T) => fn as unknown as jest.Mock;
@@ -106,6 +108,22 @@ describe('startCheck', () => {
     m(assessChange).mockResolvedValue(assessment(5));
     const res = await startCheck({ ...startInput, force: true });
     expect(res).toMatchObject({ ok: true, data: { status: 'asked' } });
+  });
+});
+
+describe('startStoryCheck', () => {
+  it('checks the story itself and records it as a story check', async () => {
+    m(assessStory).mockResolvedValue(assessment(70));
+    const res = await startStoryCheck({ issueKey: 'PAY-1', accountId: 'ba', channel: 'jira', force: false });
+    expect(res).toMatchObject({ ok: true, data: { status: 'asked', briefing: { summary: expect.any(String) } } });
+    expect(assessChange).not.toHaveBeenCalled();
+    expect(m(saveCheck).mock.calls[0][0]).toMatchObject({ kind: 'story', accountId: 'ba', area: 'payments' });
+  });
+
+  it('fails open for stories too', async () => {
+    m(assessStory).mockRejectedValue(new Error('LLM down'));
+    const res = await startStoryCheck({ issueKey: 'PAY-1', accountId: 'ba', channel: 'jira', force: false });
+    expect(res).toMatchObject({ ok: true, data: { status: 'unassessed' } });
   });
 });
 

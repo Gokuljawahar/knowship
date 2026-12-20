@@ -4,7 +4,7 @@
  */
 import { z } from 'zod';
 import type { Result } from '../domain/types';
-import { findWhoUnderstands, getIssueStatus, startCheck, submitAnswer } from '../services/checkService';
+import { findWhoUnderstands, getIssueStatus, startCheck, startStoryCheck, submitAnswer } from '../services/checkService';
 import { getDashboard } from '../services/dashboardService';
 
 interface ActionContext {
@@ -48,6 +48,17 @@ export async function startCheckAction(payload: unknown, context: ActionContext)
   if (!input.success) return invalid(input.error);
   const channel = (payload as JiraActionContext)?.context?.jira ? 'rovo' : 'mcp';
   return respond(await startCheck({ ...input.data, accountId, channel }));
+}
+
+export async function startStoryCheckAction(payload: unknown, context: ActionContext) {
+  const accountId = accountIdOf(context);
+  if (!accountId) return { error: 'Could not identify the user.' };
+  const input = IssueInput.safeParse(payload ?? {});
+  if (!input.success) return invalid(input.error);
+  const issueKey = input.data.issueKey ?? (payload as JiraActionContext)?.context?.jira?.issueKey?.toUpperCase();
+  if (!issueKey) return { error: 'Which Jira story? Pass issueKey.' };
+  const channel = (payload as JiraActionContext)?.context?.jira ? 'rovo' : 'mcp';
+  return respond(await startStoryCheck({ issueKey, accountId, channel, force: false }));
 }
 
 export async function submitAnswerAction(payload: unknown, context: ActionContext) {

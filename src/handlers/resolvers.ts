@@ -3,7 +3,7 @@ import { publicView, summarizeIssue } from '../domain/checkFlow';
 import { SAMPLE_DIFF } from '../domain/samples';
 import { listChecksForIssue } from '../repositories/checkRepo';
 import { getPolicy, savePolicy } from '../repositories/policyRepo';
-import { startCheck, submitAnswer } from '../services/checkService';
+import { startCheck, startStoryCheck, submitAnswer } from '../services/checkService';
 import { clearDemoData, getDashboard, loadDemoData } from '../services/dashboardService';
 
 const issueKeyOf = (extension: unknown): string => (extension as { issue: { key: string } }).issue.key;
@@ -32,6 +32,14 @@ panel.define('startCheck', async ({ payload, context }) => {
     channel: 'jira',
   });
 });
+
+/** Checks the story itself (description + acceptance criteria) with whoever runs it, usually its author. */
+panel.define('startStoryCheck', async ({ context }) => startStoryCheck({
+  issueKey: issueKeyOf(context.extension),
+  accountId: context.accountId as string,
+  channel: 'jira',
+  force: true,
+}));
 
 panel.define('submitAnswer', async ({ payload, context }) => {
   const { checkId, answer } = payload as { checkId: string; answer: string };

@@ -61,6 +61,7 @@ export function publicView(check: Check) {
     attempts: check.attempts.map(({ verdict, feedback, at }) => ({ verdict, feedback, at })),
     concepts: check.concepts,
     briefing: check.briefing ?? null,
+    kind: check.kind ?? 'code',
     whatGoodLooksLike: finished ? check.keyPoints : [],
   };
 }

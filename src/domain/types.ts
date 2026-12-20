@@ -15,6 +15,9 @@ export interface Policy {
 
 export type Channel = 'mcp' | 'rovo' | 'jira';
 
+/** code: a developer's change. story: an issue's description and acceptance criteria, checked with its author. */
+export type CheckKind = 'code' | 'story';
+
 /**
  * clear       low risk, no question asked
  * unassessed  the model was unavailable; nothing blocked, nothing recorded as debt
@@ -67,6 +70,8 @@ export interface Check {
   keyPoints: string[];
   concepts: string[];
   attempts: Attempt[];
+  /** What was checked: a code change (default, also for older checks) or the issue's story itself. */
+  kind?: CheckKind;
   /** Consequence briefing from the assessment. Absent on unassessed and older checks. */
   briefing?: Briefing;
   /** True for sample records created from the dashboard's "Load demo data" button. */
