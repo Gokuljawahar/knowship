@@ -8,3 +8,4 @@ export {
 } from './handlers/actions';
 export { panelHandler, dashboardHandler, adminHandler } from './handlers/resolvers';
 export { handleConnectionChange as onConnectionChange } from './integrations/teamworkGraph';
+export { expireOpenChecksTrigger as expireOpenChecks } from './handlers/scheduled';

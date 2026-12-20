@@ -74,7 +74,7 @@ export async function saveDemoUnderstanding(records: Understanding[]): Promise<v
 }
 
 export async function deleteDemoUnderstanding(): Promise<number> {
-  let deleted = 0;
+  const keys: string[] = [];
   let cursor: string | undefined;
   do {
     let query = store()
@@ -84,9 +84,10 @@ export async function deleteDemoUnderstanding(): Promise<number> {
       .limit(100);
     if (cursor) query = query.cursor(cursor);
     const page = await query.getMany();
-    await Promise.all(page.results.map((r) => store().delete(r.key)));
-    deleted += page.results.length;
+    keys.push(...page.results.map((r) => r.key));
     cursor = page.nextCursor;
   } while (cursor);
-  return deleted;
+  // Delete only after paging finishes: deleting mid-scan can move the cursor and skip records.
+  await Promise.all(keys.map((key) => store().delete(key)));
+  return keys.length;
 }

@@ -209,6 +209,12 @@ modules:
           function: connectionChangeFn
 
   # ── Atlassian-hosted LLM (keeps "Runs on Atlassian") ────────────────────
+  # Unanswered questions become visible debt after CONFIG.openCheckExpiryHours
+  scheduledTrigger:
+    - key: knowship-expire-open-checks
+      function: expireOpenChecksFn
+      interval: hour
+
   llm:
     - key: knowship-llm
       model:
@@ -233,6 +239,8 @@ modules:
       handler: index.comprehensionDebt
     - key: connectionChangeFn
       handler: index.onConnectionChange
+    - key: expireOpenChecksFn
+      handler: index.expireOpenChecks
 
 resources:
   - key: panel

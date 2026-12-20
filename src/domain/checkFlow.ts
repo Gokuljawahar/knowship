@@ -24,6 +24,11 @@ export function nextStatus(verdict: Verdict, skipped: boolean, attempts: number,
   return 'retry';
 }
 
+/** An open check untouched for `expiryHours` becomes debt: a missed question is made visible, never a gate. */
+export function isExpired(check: Check, nowMs: number, expiryHours: number): boolean {
+  return isOpen(check.status) && nowMs - Date.parse(check.updatedAt) >= expiryHours * 3_600_000;
+}
+
 export function summarizeIssue(checks: Check[]): IssueSummary {
   const count = (status: CheckStatus) => checks.filter((c) => c.status === status).length;
   const open = checks.filter((c) => isOpen(c.status)).length;

@@ -12,6 +12,10 @@ export const CONFIG = {
   issueHistoryLimit: 50,
   /** Known areas offered to the model so names stay consistent across checks. */
   knownAreasLimit: 60,
+  /** Hours an unanswered question stays open before it is logged as comprehension debt. */
+  openCheckExpiryHours: 24,
+  /** How far back the hourly expiry job looks for open checks. */
+  expiryScanDays: 30,
 } as const;
 
 /** Minimum risk score (0-100) at which a developer is asked a question. */

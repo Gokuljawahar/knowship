@@ -1,10 +1,10 @@
 import { CONFIG } from '../config';
-import { isOpen, isSkip, nextStatus, publicView, shouldAsk, summarizeIssue, type PublicCheck } from '../domain/checkFlow';
+import { isExpired, isOpen, isSkip, nextStatus, publicView, shouldAsk, summarizeIssue, type PublicCheck } from '../domain/checkFlow';
 import { summarizeDiff } from '../domain/diff';
 import { toSlug } from '../domain/slug';
 import { fail, ok, type Channel, type Check, type IssueSummary, type Result, type Understanding } from '../domain/types';
 import { publishCheck } from '../integrations/teamworkGraph';
-import { getCheck, listChecksForIssue, newCheckId, saveCheck } from '../repositories/checkRepo';
+import { getCheck, listChecksForIssue, listChecksSince, newCheckId, saveCheck } from '../repositories/checkRepo';
 import { getIssueAsUser, getSiteUrl, setIssueSummary } from '../repositories/jiraRepo';
 import { getPolicy } from '../repositories/policyRepo';
 import { knownAreas, recentAreasFor, recordUnderstanding, searchUnderstanding } from '../repositories/understandingRepo';
@@ -180,6 +180,30 @@ export async function submitAnswer(input: { checkId: string; answer: string; acc
     message: STATUS_MESSAGE[check.status] ?? '',
     issueStatus: summary.status,
   });
+}
+
+/**
+ * Turns questions nobody answered into visible comprehension debt, so walking away
+ * from a question is never a silent pass. Run hourly by a scheduled trigger.
+ */
+export async function expireOpenChecks(now = new Date()): Promise<{ expired: number; issues: string[] }> {
+  const since = new Date(now.getTime() - CONFIG.expiryScanDays * 86_400_000).toISOString();
+  const stale = (await listChecksSince(since, 5000))
+    .filter((c) => !c.demo && isExpired(c, now.getTime(), CONFIG.openCheckExpiryHours));
+  if (!stale.length) return { expired: 0, issues: [] };
+
+  const siteUrl = await getSiteUrl();
+  const at = now.toISOString();
+  for (const check of stale) {
+    check.status = 'debt';
+    check.updatedAt = at;
+    await saveCheck(check);
+    await publishCheck(check, siteUrl);
+  }
+
+  const issues = [...new Set(stale.map((c) => c.issueKey))];
+  for (const issueKey of issues) await refreshIssue(issueKey);
+  return { expired: stale.length, issues };
 }
 
 export async function getIssueStatus(issueKey: string): Promise<Result<{ issueKey: string; summary: IssueSummary; checks: PublicCheck[] }>> {
